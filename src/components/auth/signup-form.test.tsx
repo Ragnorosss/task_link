@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FirebaseError } from "firebase/app";
 
 import { SignUpForm } from "./signup-form";
 
-const { registerMock, replaceMock } = vi.hoisted(() => ({
+const { registerMock, replaceMock, sendVerificationEmailMock } = vi.hoisted(() => ({
   registerMock: vi.fn(),
   replaceMock: vi.fn(),
+  sendVerificationEmailMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -19,6 +20,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/firebase/auth.service", () => ({
   authService: {
     register: registerMock,
+    sendVerificationEmail: sendVerificationEmailMock,
   },
 }));
 
@@ -45,6 +47,12 @@ async function fillForm({
 }
 
 describe("SignUpForm", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+
+    registerMock.mockResolvedValue(undefined);
+    sendVerificationEmailMock.mockResolvedValue(undefined);
+  });
   it("renders the registration form", () => {
     render(<SignUpForm />);
 
@@ -66,7 +74,50 @@ describe("SignUpForm", () => {
       }),
     ).toBeInTheDocument();
   });
+  it("registers a user and redirects to email verification", async () => {
+    render(<SignUpForm />);
 
+    const user = await fillForm();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Create account",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(registerMock).toHaveBeenCalledWith("user@example.com", "Password123");
+
+      expect(sendVerificationEmailMock).toHaveBeenCalledOnce();
+
+      expect(replaceMock).toHaveBeenCalledWith("/verify-email");
+    });
+  });
+  it("redirects to verification even when email delivery fails", async () => {
+    sendVerificationEmailMock.mockRejectedValueOnce(new Error("Email delivery failed"));
+
+    render(<SignUpForm />);
+
+    const user = await fillForm();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Create account",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(registerMock).toHaveBeenCalledOnce();
+
+      expect(sendVerificationEmailMock).toHaveBeenCalledOnce();
+
+      expect(replaceMock).toHaveBeenCalledWith("/verify-email");
+    });
+
+    expect(
+      screen.queryByText("Unable to create your account. Please try again."),
+    ).not.toBeInTheDocument();
+  });
   it("rejects an invalid email", async () => {
     render(<SignUpForm />);
 
@@ -101,26 +152,6 @@ describe("SignUpForm", () => {
     expect(await screen.findByText("Passwords do not match")).toBeInTheDocument();
 
     expect(registerMock).not.toHaveBeenCalled();
-  });
-
-  it("registers a user and redirects to the dashboard", async () => {
-    registerMock.mockResolvedValueOnce(undefined);
-
-    render(<SignUpForm />);
-
-    const user = await fillForm();
-
-    await user.click(
-      screen.getByRole("button", {
-        name: "Create account",
-      }),
-    );
-
-    await waitFor(() => {
-      expect(registerMock).toHaveBeenCalledWith("user@example.com", "Password123");
-
-      expect(replaceMock).toHaveBeenCalledWith("/dashboard");
-    });
   });
 
   it("handles an existing email address", async () => {

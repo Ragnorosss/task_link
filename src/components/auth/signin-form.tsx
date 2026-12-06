@@ -25,12 +25,13 @@ export function SignInForm() {
     defaultValues: {
       email: "",
       password: "",
+      rememberMe: true,
     },
   });
 
   const onSubmit = async (values: SignInFormValues) => {
     try {
-      await authService.login(values.email, values.password);
+      await authService.login(values.email, values.password, values.rememberMe);
 
       router.replace("/dashboard");
     } catch (error) {
@@ -122,6 +123,25 @@ export function SignInForm() {
             {errors.root.message}
           </p>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-neutral-600">
+            <input
+              type="checkbox"
+              {...register("rememberMe")}
+              className="size-4 rounded border-neutral-300 accent-indigo-600"
+            />
+
+            <span>Remember me</span>
+          </label>
+
+          <Link
+            href="/forgot-password"
+            className="text-sm font-medium text-indigo-600 hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
 
         <button
           type="submit"

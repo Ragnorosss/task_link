@@ -2,6 +2,11 @@ import { defineConfig, devices } from "@playwright/test";
 
 const isCI = Boolean(process.env.CI);
 
+const useEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
+
+const port = useEmulators ? 3100 : 3000;
+const baseURL = `http://localhost:${port}`;
+
 export default defineConfig({
   testDir: "./tests/e2e",
 
@@ -13,7 +18,8 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
 
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL,
+
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
@@ -22,6 +28,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+
       use: {
         ...devices["Desktop Chrome"],
       },
@@ -29,9 +36,9 @@ export default defineConfig({
   ],
 
   webServer: {
-    command: "pnpm start",
-    url: "http://localhost:3000",
-    reuseExistingServer: !isCI,
+    command: `pnpm start --port ${port}`,
+    url: baseURL,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

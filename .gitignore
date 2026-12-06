@@ -46,3 +46,9 @@ playwright-report/
 test-results/
 playwright/.cache/
 playwright/.auth/
+
+# Firebase Emulator
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*

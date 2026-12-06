@@ -32,8 +32,6 @@ export function SignUpForm() {
   const onSubmit = async (values: SignUpFormValues) => {
     try {
       await authService.register(values.email, values.password);
-
-      router.replace("/dashboard");
     } catch (error) {
       if (error instanceof FirebaseError && error.code === "auth/email-already-in-use") {
         setError("email", {
@@ -46,7 +44,18 @@ export function SignUpForm() {
       setError("root", {
         message: "Unable to create your account. Please try again.",
       });
+
+      return;
     }
+
+    try {
+      await authService.sendVerificationEmail();
+    } catch {
+      // The account has been created successfully.
+      // The user can request another verification email.
+    }
+
+    router.replace("/verify-email");
   };
 
   return (

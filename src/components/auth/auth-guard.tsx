@@ -14,8 +14,15 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const { user, profile, isLoading, error } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (isLoading) return;
+
+    if (!user) {
       router.replace("/signin");
+      return;
+    }
+
+    if (!user.emailVerified) {
+      router.replace("/verify-email");
     }
   }, [user, isLoading, router]);
 
@@ -31,15 +38,16 @@ export function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  if (!user) {
+  if (!user || !user.emailVerified) {
     return null;
   }
+
   if (error || !profile) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
         <h1 className="text-xl font-semibold">Unable to load your profile</h1>
 
-        <p role="alert" className="text-sm text-neutral-500">
+        <p className="text-sm text-neutral-500" role="alert">
           {error ?? "Your profile is unavailable."}
         </p>
 
@@ -53,5 +61,6 @@ export function AuthGuard({ children }: AuthGuardProps) {
       </div>
     );
   }
+
   return children;
 }

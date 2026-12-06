@@ -95,10 +95,8 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 14
-
-  # Production build and end-to-end testing
-  e2e-tests:
-    name: Build & E2E Tests
+  integration-tests:
+    name: Firestore Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -115,17 +113,59 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build application
+      - name: Run Firestore integration tests
+        run: pnpm test:integration:ci
+  # Production build and end-to-end testing
+  e2e-tests:
+    name: Build & E2E Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify production build
         run: pnpm build
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "false"
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run Playwright E2E tests
-        run: pnpm test:e2e
+      - name: Run Playwright with Firebase Emulators
+        run: >
+          pnpm exec firebase emulators:exec
+          --only auth,firestore
+          --project demo-tasklink
+          "pnpm test:e2e:emulator"
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
@@ -134,6 +174,7 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload Playwright test results
         if: ${{ failure() }}
@@ -143,7 +184,6 @@ jobs:
           path: test-results/
           retention-days: 14
           if-no-files-found: ignore
-
   # Production deployment
   deploy:
     name: Deploy to Vercel
@@ -151,6 +191,7 @@ jobs:
     needs:
       - quality
       - unit-tests
+      - integration-tests
       - e2e-tests
 
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
