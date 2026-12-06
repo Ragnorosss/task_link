@@ -31,6 +31,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.12",
+    "@vercel/speed-insights": "^2.1.1",
     "firebase": "^13.4.0",
     "motion": "^15.0.1",
     "next": "16.5.0",
