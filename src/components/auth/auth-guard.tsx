@@ -11,7 +11,7 @@ interface AuthGuardProps {
 
 export function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { user, profile, isLoading, error } = useAuth();
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -34,6 +34,24 @@ export function AuthGuard({ children }: AuthGuardProps) {
   if (!user) {
     return null;
   }
+  if (error || !profile) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4">
+        <h1 className="text-xl font-semibold">Unable to load your profile</h1>
 
+        <p role="alert" className="text-sm text-neutral-500">
+          {error ?? "Your profile is unavailable."}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
   return children;
 }
