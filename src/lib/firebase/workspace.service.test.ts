@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   },
 
   db: {},
-
+  onSnapshot: vi.fn(),
+  unsubscribe: vi.fn(),
   collection: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@/lib/config/firebas.config", () => ({
 vi.mock("firebase/firestore", () => ({
   collection: mocks.collection,
   doc: mocks.doc,
+  onSnapshot: mocks.onSnapshot,
   getDoc: mocks.getDoc,
   getDocs: mocks.getDocs,
   query: mocks.query,
@@ -85,7 +87,7 @@ describe("WorkspaceService", () => {
       uid: USER_ID,
       emailVerified: true,
     };
-
+    mocks.onSnapshot.mockReturnValue(mocks.unsubscribe);
     mocks.collection.mockReturnValue(collectionReference);
 
     mocks.doc.mockReturnValue(workspaceReference);
@@ -350,6 +352,174 @@ describe("WorkspaceService", () => {
       mocks.updateDoc.mockRejectedValueOnce(error);
 
       await expect(workspaceService.update(WORKSPACE_ID, workspaceInput)).rejects.toBe(error);
+    });
+  });
+
+  describe("subscribeAll", () => {
+    it("subscribes to workspaces of the current user", () => {
+      const filter = {};
+      const workspaceQuery = {};
+
+      mocks.where.mockReturnValue(filter);
+      mocks.query.mockReturnValue(workspaceQuery);
+
+      const onChange = vi.fn();
+      const onError = vi.fn();
+
+      const unsubscribe = workspaceService.subscribeAll(onChange, onError);
+
+      expect(mocks.where).toHaveBeenCalledWith("memberIds", "array-contains", USER_ID);
+
+      expect(mocks.query).toHaveBeenCalledWith(collectionReference, filter);
+
+      expect(mocks.onSnapshot).toHaveBeenCalledWith(workspaceQuery, expect.any(Function), onError);
+
+      expect(unsubscribe).toBe(mocks.unsubscribe);
+    });
+
+    it("emits workspace snapshots", () => {
+      const onChange = vi.fn();
+
+      workspaceService.subscribeAll(onChange, vi.fn());
+
+      const callback = mocks.onSnapshot.mock.calls[0][1];
+
+      callback({
+        docs: [
+          {
+            id: WORKSPACE_ID,
+            data: () => storedWorkspace,
+          },
+        ],
+      });
+
+      expect(onChange).toHaveBeenCalledWith([
+        {
+          ...storedWorkspace,
+          id: WORKSPACE_ID,
+        },
+      ]);
+    });
+
+    it("emits an empty workspace list", () => {
+      const onChange = vi.fn();
+
+      workspaceService.subscribeAll(onChange, vi.fn());
+
+      const callback = mocks.onSnapshot.mock.calls[0][1];
+
+      callback({ docs: [] });
+
+      expect(onChange).toHaveBeenCalledWith([]);
+    });
+
+    it("forwards subscription errors", () => {
+      const onError = vi.fn();
+      const error = new Error("Permission denied");
+
+      workspaceService.subscribeAll(vi.fn(), onError);
+
+      const callback = mocks.onSnapshot.mock.calls[0][2];
+
+      callback(error);
+
+      expect(onError).toHaveBeenCalledWith(error);
+    });
+
+    it("rejects unauthenticated users", () => {
+      mocks.auth.currentUser = null;
+
+      expect(() => workspaceService.subscribeAll(vi.fn(), vi.fn())).toThrow(
+        "User is not authenticated.",
+      );
+
+      expect(mocks.onSnapshot).not.toHaveBeenCalled();
+    });
+
+    it("rejects unverified users", () => {
+      mocks.auth.currentUser = {
+        uid: USER_ID,
+        emailVerified: false,
+      };
+
+      expect(() => workspaceService.subscribeAll(vi.fn(), vi.fn())).toThrow(
+        "Email verification is required.",
+      );
+
+      expect(mocks.onSnapshot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("subscribeById", () => {
+    it("subscribes to a workspace document", () => {
+      const onChange = vi.fn();
+      const onError = vi.fn();
+
+      const unsubscribe = workspaceService.subscribeById(WORKSPACE_ID, onChange, onError);
+
+      expect(mocks.onSnapshot).toHaveBeenCalledWith(
+        workspaceReference,
+        expect.any(Function),
+        onError,
+      );
+
+      expect(unsubscribe).toBe(mocks.unsubscribe);
+    });
+
+    it("emits workspace document updates", () => {
+      const onChange = vi.fn();
+
+      workspaceService.subscribeById(WORKSPACE_ID, onChange, vi.fn());
+
+      const callback = mocks.onSnapshot.mock.calls[0][1];
+
+      callback({
+        id: WORKSPACE_ID,
+        exists: () => true,
+        data: () => storedWorkspace,
+      });
+
+      expect(onChange).toHaveBeenCalledWith({
+        ...storedWorkspace,
+        id: WORKSPACE_ID,
+      });
+    });
+
+    it("emits null when the supplied snapshot does not exist", () => {
+      const onChange = vi.fn();
+
+      workspaceService.subscribeById(WORKSPACE_ID, onChange, vi.fn());
+
+      const callback = mocks.onSnapshot.mock.calls[0][1];
+
+      callback({
+        exists: () => false,
+      });
+
+      expect(onChange).toHaveBeenCalledWith(null);
+    });
+
+    it("forwards subscription errors", () => {
+      const onError = vi.fn();
+      const error = new Error("Permission denied");
+
+      workspaceService.subscribeById(WORKSPACE_ID, vi.fn(), onError);
+
+      const callback = mocks.onSnapshot.mock.calls[0][2];
+
+      callback(error);
+
+      expect(onError).toHaveBeenCalledWith(error);
+    });
+
+    it("rejects unauthenticated users", () => {
+      mocks.auth.currentUser = null;
+
+      expect(() => workspaceService.subscribeById(WORKSPACE_ID, vi.fn(), vi.fn())).toThrow(
+        "User is not authenticated.",
+      );
+
+      expect(mocks.onSnapshot).not.toHaveBeenCalled();
     });
   });
 });

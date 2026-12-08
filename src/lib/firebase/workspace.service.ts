@@ -8,6 +8,8 @@ import {
   writeBatch,
   updateDoc,
   serverTimestamp,
+  onSnapshot,
+  type Unsubscribe,
 } from "firebase/firestore";
 
 import { auth, db } from "@/lib/config/firebas.config";
@@ -108,5 +110,59 @@ export const workspaceService = {
       ...values,
       updatedAt: serverTimestamp(),
     });
+  },
+
+  subscribeAll(
+    onChange: (workspaces: Workspace[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    const user = requireVerifiedUser();
+
+    const reference = collection(db, WORKSPACES_COLLECTION);
+
+    const workspaceQuery = query(reference, where("memberIds", "array-contains", user.uid));
+
+    return onSnapshot(
+      workspaceQuery,
+      (snapshot) => {
+        const workspaces = snapshot.docs.map((document) => ({
+          ...(document.data({
+            serverTimestamps: "estimate",
+          }) as Omit<Workspace, "id">),
+          id: document.id,
+        }));
+
+        onChange(workspaces);
+      },
+      onError,
+    );
+  },
+
+  subscribeById(
+    workspaceId: string,
+    onChange: (workspace: Workspace | null) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe {
+    requireVerifiedUser();
+
+    const reference = doc(db, WORKSPACES_COLLECTION, workspaceId);
+
+    return onSnapshot(
+      reference,
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onChange(null);
+          return;
+        }
+
+        onChange({
+          ...(snapshot.data({
+            serverTimestamps: "estimate",
+          }) as Omit<Workspace, "id">),
+          id: snapshot.id,
+        });
+      },
+      onError,
+    );
   },
 };
