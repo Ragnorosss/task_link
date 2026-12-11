@@ -1,177 +1,92 @@
 "use client";
 
-import * as React from "react";
+import type { ComponentProps } from "react";
 
-import { NavDocuments } from "@/components/nav-documents";
+import { LayoutDashboard, Layers, ListTodo, FolderKanban, Settings } from "lucide-react";
+import { WorkspaceSwitcher } from "@/components/workspaces/workspace-switcher";
+import { Logo } from "@/components/brand/logo";
 import { NavMain } from "@/components/nav-main";
-import { NavSecondary } from "@/components/nav-secondary";
 import { NavUser } from "@/components/nav-user";
+import { useAuth } from "@/providers/auth.provider";
+
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
+  SidebarRail,
+  SidebarSeparator,
 } from "@/components/ui/sidebar";
-import {
-  LayoutDashboardIcon,
-  ListIcon,
-  ChartBarIcon,
-  FolderIcon,
-  UsersIcon,
-  CameraIcon,
-  FileTextIcon,
-  Settings2Icon,
-  CircleHelpIcon,
-  SearchIcon,
-  DatabaseIcon,
-  FileChartColumnIcon,
-  FileIcon,
-  CommandIcon,
-} from "lucide-react";
 
-const data = {
-  user: {
-    name: "shadcn",
-    email: "m@example.com",
-    avatar: "/avatars/shadcn.jpg",
+const navigation = [
+  {
+    title: "Overview",
+    url: "/dashboard",
+    icon: <LayoutDashboard />,
   },
-  navMain: [
-    {
-      title: "Dashboard",
-      url: "#",
-      icon: <LayoutDashboardIcon />,
-    },
-    {
-      title: "Lifecycle",
-      url: "#",
-      icon: <ListIcon />,
-    },
-    {
-      title: "Analytics",
-      url: "#",
-      icon: <ChartBarIcon />,
-    },
-    {
-      title: "Projects",
-      url: "#",
-      icon: <FolderIcon />,
-    },
-    {
-      title: "Team",
-      url: "#",
-      icon: <UsersIcon />,
-    },
-  ],
-  navClouds: [
-    {
-      title: "Capture",
-      icon: <CameraIcon />,
-      isActive: true,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
-    },
-    {
-      title: "Proposal",
-      icon: <FileTextIcon />,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
-    },
-    {
-      title: "Prompts",
-      icon: <FileTextIcon />,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
-    },
-  ],
-  navSecondary: [
-    {
-      title: "Settings",
-      url: "#",
-      icon: <Settings2Icon />,
-    },
-    {
-      title: "Get Help",
-      url: "#",
-      icon: <CircleHelpIcon />,
-    },
-    {
-      title: "Search",
-      url: "#",
-      icon: <SearchIcon />,
-    },
-  ],
-  documents: [
-    {
-      name: "Data Library",
-      url: "#",
-      icon: <DatabaseIcon />,
-    },
-    {
-      name: "Reports",
-      url: "#",
-      icon: <FileChartColumnIcon />,
-    },
-    {
-      name: "Word Assistant",
-      url: "#",
-      icon: <FileIcon />,
-    },
-  ],
-};
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  {
+    title: "Workspaces",
+    url: "/dashboard/workspaces",
+    icon: <Layers />,
+  },
+  {
+    title: "My tasks",
+    url: "/dashboard/tasks",
+    icon: <ListTodo />,
+    disabled: true,
+  },
+  {
+    title: "Projects",
+    url: "/dashboard/projects",
+    icon: <FolderKanban />,
+    disabled: true,
+  },
+  {
+    title: "Settings",
+    url: "/dashboard/settings",
+    icon: <Settings />,
+    disabled: true,
+  },
+];
+
+export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
+  const { user } = useAuth();
+
+  const email = user?.email ?? "";
+
+  const name = user?.displayName || email.split("@")[0] || "User";
+
   return (
     <Sidebar collapsible="offcanvas" {...props}>
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              className="data-[slot=sidebar-menu-button]:p-1.5!"
-              render={<a href="#" />}
-            >
-              <CommandIcon className="size-5!" />
-              <span className="text-base font-semibold">Acme Inc.</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+      <SidebarHeader className="gap-5 px-3 py-5">
+        <div className="space-y-2 px-2">
+          <Logo />
+
+          <p className="text-xs text-muted-foreground">Your productivity workspace</p>
+        </div>
+
+        <WorkspaceSwitcher />
       </SidebarHeader>
-      <SidebarContent>
-        <NavMain items={data.navMain} />
-        <NavDocuments items={data.documents} />
-        <NavSecondary items={data.navSecondary} className="mt-auto" />
+
+      <SidebarSeparator />
+
+      <SidebarContent className="py-3">
+        <NavMain items={navigation} />
       </SidebarContent>
-      <SidebarFooter>
-        <NavUser user={data.user} />
+
+      <SidebarFooter className="p-3">
+        {user && (
+          <NavUser
+            user={{
+              name,
+              email,
+              avatar: user.photoURL ?? "",
+            }}
+          />
+        )}
       </SidebarFooter>
+
+      <SidebarRail />
     </Sidebar>
   );
 }

@@ -53,4 +53,17 @@ export const userService = {
       updatedAt: serverTimestamp(),
     });
   },
+
+  async getProfileSnapshot(uid: string): Promise<UpdateUserProfile> {
+    const profile = await userService.getProfile(uid);
+
+    if (!profile) {
+      throw new Error("User profile not found.");
+    }
+
+    return {
+      displayName: profile.displayName,
+      photoURL: profile.photoURL,
+    };
+  },
 };

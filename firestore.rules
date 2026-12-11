@@ -74,6 +74,10 @@ function memberPath(workspaceId, userId) {
   return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(userId);
 }
 
+function membershipRemovalPath(workspaceId, userId) {
+  return /databases/$(database)/documents/workspaces/$(workspaceId)/membershipRemovals/$(userId);
+}
+
 function isWorkspaceMember(workspaceId) {
   return isVerified()
     && request.auth.uid in get(workspacePath(workspaceId)).data.memberIds;
@@ -92,77 +96,571 @@ function validWorkspaceDetails(data) {
     && data.description is string
     && data.description.size() <= 500;
 }
+function invitationPath(invitationId) {
+  return /databases/$(database)/documents/workspaceInvitations/$(invitationId);
+}
 
-    match /workspaces/{workspaceId} {
+function isWorkspaceOwner(workspaceId) {
+  return isWorkspaceMember(workspaceId)
+    && get(workspacePath(workspaceId)).data.ownerId
+      == request.auth.uid;
+}
 
-    allow get, list: if isVerified()
-        && request.auth.uid in resource.data.memberIds;
+function canInviteRole(workspaceId, role) {
+  return role in ['admin', 'member']
+    && canManageWorkspace(workspaceId)
+    && (
+      role == 'member'
+      || isWorkspaceOwner(workspaceId)
+    );
+}
 
+function isInvitationRecipient(data) {
+  return isVerified()
+    && request.auth.token.email == data.email;
+}
+
+function isActiveInvitation(data) {
+  return data.status == 'pending'
+    && data.expiresAt > request.time;
+}
+
+function isInviterStillAuthorized(data) {
+  let workspace = get(
+    workspacePath(data.workspaceId)
+  ).data;
+
+  let inviter = get(
+    memberPath(data.workspaceId, data.invitedBy)
+  ).data;
+
+  return data.invitedBy in workspace.memberIds
+    && inviter.userId == data.invitedBy
+    && (
+      (
+        inviter.role == 'owner'
+        && workspace.ownerId == data.invitedBy
+      )
+      || (
+        inviter.role == 'admin'
+        && data.role == 'member'
+      )
+    );
+}
+function isInvitationAfterRemoval(data) {
+  let path = membershipRemovalPath(
+    data.workspaceId,
+    request.auth.uid
+  );
+
+  return !exists(path)
+    || data.createdAt > get(path).data.removedAt;
+}
+function validInvitationAcceptance(before, after) {
+  return isInvitationRecipient(before)
+    && isActiveInvitation(before)
+    && before.role in ['admin', 'member']
+    && isInviterStillAuthorized(before)
+    && isInvitationAfterRemoval(before)
+    && after.diff(before).affectedKeys().hasOnly([
+      'status',
+      'acceptedAt',
+      'acceptedBy'
+    ])
+    && after.status == 'accepted'
+    && after.acceptedBy == request.auth.uid
+    && after.acceptedAt == request.time;
+}
+
+function validWorkspaceJoin(before, after, userId) {
+  return !(userId in before.memberIds)
+    && after.memberIds == before.memberIds.concat([userId])
+    && after.diff(before).affectedKeys().hasOnly([
+      'memberIds',
+      'updatedAt'
+    ])
+    && after.updatedAt == request.time;
+}
+function validMemberProfile(data, userId) {
+  let profile = get(
+    /databases/$(database)/documents/users/$(userId)
+  ).data;
+
+  return data.displayName is string
+    && (
+      data.photoURL == null
+      || data.photoURL is string
+    )
+    && data.displayName == profile.displayName
+    && data.photoURL == profile.photoURL;
+}
+function validInvitedMembership(
+  data,
+  userId,
+  role,
+  invitationId
+) {
+  return data.keys().hasAll([
+      'userId',
+      'role',
+      'joinedAt',
+      'invitationId',
+      'displayName',
+      'photoURL'
+    ])
+    && data.keys().hasOnly([
+      'userId',
+      'role',
+      'joinedAt',
+      'invitationId',
+      'displayName',
+      'photoURL'
+    ])
+    && data.userId == userId
+    && data.role == role
+    && data.role in ['admin', 'member']
+    && data.joinedAt == request.time
+    && data.invitationId == invitationId
+    && validMemberProfile(data, userId);
+}
+function canJoinWorkspace(workspaceId) {
+  let uid = request.auth.uid;
+
+  let member = getAfter(
+    memberPath(workspaceId, uid)
+  ).data;
+
+  let invitation = get(
+    invitationPath(member.invitationId)
+  ).data;
+
+  let invitationAfter = getAfter(
+    invitationPath(member.invitationId)
+  ).data;
+
+  return !exists(memberPath(workspaceId, uid))
+    && invitation.workspaceId == workspaceId
+    && validInvitationAcceptance(
+      invitation,
+      invitationAfter
+    )
+    && validInvitedMembership(
+      member,
+      uid,
+      invitation.role,
+      member.invitationId
+    )
+    && validWorkspaceJoin(
+      resource.data,
+      request.resource.data,
+      uid
+    );
+}
+function canCreateInvitedMembership(workspaceId, userId) {
+  let member = request.resource.data;
+
+  let invitation = get(
+    invitationPath(member.invitationId)
+  ).data;
+
+  let invitationAfter = getAfter(
+    invitationPath(member.invitationId)
+  ).data;
+
+  let workspace = get(
+    workspacePath(workspaceId)
+  ).data;
+
+  let workspaceAfter = getAfter(
+    workspacePath(workspaceId)
+  ).data;
+
+  return userId == request.auth.uid
+    && invitation.workspaceId == workspaceId
+    && validInvitationAcceptance(
+      invitation,
+      invitationAfter
+    )
+    && validInvitedMembership(
+      member,
+      userId,
+      invitation.role,
+      member.invitationId
+    )
+    && validWorkspaceJoin(
+      workspace,
+      workspaceAfter,
+      userId
+    );
+}
+
+function canRemoveMember(workspaceId, userId) {
+  let target = get(
+    memberPath(workspaceId, userId)
+  ).data;
+
+  return isWorkspaceMember(workspaceId)
+    && target.role in ['admin', 'member']
+    && userId != get(
+      workspacePath(workspaceId)
+    ).data.ownerId
+    && (
+      request.auth.uid == userId
+      || isWorkspaceOwner(workspaceId)
+      || (
+        canManageWorkspace(workspaceId)
+        && target.role == 'member'
+      )
+    );
+}
+
+function validWorkspaceMemberRemoval(before, after, userId) {
+  return before.memberIds is list
+    && after.memberIds is list
+    && userId in before.memberIds
+    && userId != before.ownerId
+    && after.memberIds == before.memberIds.removeAll([userId])
+    && after.memberIds.size() == before.memberIds.size() - 1
+    && after.diff(before).affectedKeys().hasOnly([
+      'memberIds',
+      'updatedAt'
+    ])
+    && after.updatedAt == request.time;
+}
+function validMembershipRemovalRecord(data, userId) {
+  return data.keys().hasAll([
+      'userId',
+      'removedAt',
+      'removedBy'
+    ])
+    && data.keys().hasOnly([
+      'userId',
+      'removedAt',
+      'removedBy'
+    ])
+    && data.userId == userId
+    && data.removedBy == request.auth.uid
+    && data.removedAt == request.time;
+}
+
+function hasMembershipRemovalRecord(workspaceId, userId) {
+  return validMembershipRemovalRecord(
+    getAfter(
+      membershipRemovalPath(workspaceId, userId)
+    ).data,
+    userId
+  );
+}
+function canRemoveWorkspaceMembership(workspaceId) {
+  let removed = resource.data.memberIds.removeAll(
+    request.resource.data.memberIds
+  );
+
+  return removed.size() == 1
+    && removed[0] is string
+    && validWorkspaceMemberRemoval(
+      resource.data,
+      request.resource.data,
+      removed[0]
+    )
+    && canRemoveMember(workspaceId, removed[0])
+    && !existsAfter(
+      memberPath(workspaceId, removed[0])
+    )&& hasMembershipRemovalRecord(
+  workspaceId,
+  removed[0]
+);
+}
+
+function canDeleteMembership(workspaceId, userId) {
+  let workspace = get(
+    workspacePath(workspaceId)
+  ).data;
+
+  let workspaceAfter = getAfter(
+    workspacePath(workspaceId)
+  ).data;
+
+  return canRemoveMember(workspaceId, userId)
+    && validWorkspaceMemberRemoval(
+      workspace,
+      workspaceAfter,
+      userId
+    )&& hasMembershipRemovalRecord(
+  workspaceId,
+  userId
+);
+}
+function canUpdateMemberRole(workspaceId, userId) {
+  return isWorkspaceOwner(workspaceId)
+    && userId != request.auth.uid
+    && userId != get(
+      workspacePath(workspaceId)
+    ).data.ownerId
+    && userId in get(
+      workspacePath(workspaceId)
+    ).data.memberIds
+    && resource.data.role in ['admin', 'member']
+    && request.resource.data.role in ['admin', 'member']
+    && resource.data.role != request.resource.data.role
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly(['role']);
+}
+
+match /workspaces/{workspaceId} {
+
+  allow get, list: if isVerified()
+    && request.auth.uid in resource.data.memberIds;
+
+  allow create: if isVerified()
+    && request.resource.data.keys().hasAll([
+      'name',
+      'description',
+      'ownerId',
+      'memberIds',
+      'createdAt',
+      'updatedAt'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'name',
+      'description',
+      'ownerId',
+      'memberIds',
+      'createdAt',
+      'updatedAt'
+    ])
+    && validWorkspaceDetails(request.resource.data)
+    && request.resource.data.ownerId == request.auth.uid
+    && request.resource.data.memberIds == [request.auth.uid]
+    && request.resource.data.createdAt == request.time
+    && request.resource.data.updatedAt == request.time
+    && !exists(memberPath(workspaceId, request.auth.uid))
+    && getAfter(
+      memberPath(workspaceId, request.auth.uid)
+    ).data.role == 'owner'
+    && getAfter(
+      memberPath(workspaceId, request.auth.uid)
+    ).data.userId == request.auth.uid;
+
+  // Existing workspace management
+  allow update: if canManageWorkspace(workspaceId)
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly([
+        'name',
+        'description',
+        'updatedAt'
+      ])
+    && validWorkspaceDetails(request.resource.data)
+    && request.resource.data.updatedAt == request.time;
+// Removing or leaving a workspace
+  allow update: if isVerified()
+    && canRemoveWorkspaceMembership(workspaceId);
+  // Joining through an invitation
+  allow update: if isVerified()
+    && canJoinWorkspace(workspaceId);
+
+  allow delete: if false;
+
+  match /members/{userId} {
+
+    allow get, list: if isWorkspaceMember(workspaceId);
+
+    // Initial owner membership
+allow create: if isVerified()
+  && userId == request.auth.uid
+  && !exists(workspacePath(workspaceId))
+  && request.resource.data.keys().hasAll([
+    'userId',
+    'role',
+    'joinedAt',
+    'displayName',
+    'photoURL'
+  ])
+  && request.resource.data.keys().hasOnly([
+    'userId',
+    'role',
+    'joinedAt',
+    'displayName',
+    'photoURL'
+  ])
+  && request.resource.data.userId == userId
+  && request.resource.data.role == 'owner'
+  && request.resource.data.joinedAt == request.time
+  && validMemberProfile(
+    request.resource.data,
+    userId
+  )
+  && getAfter(
+    workspacePath(workspaceId)
+  ).data.ownerId == userId
+  && getAfter(
+    workspacePath(workspaceId)
+  ).data.memberIds == [userId];
     allow create: if isVerified()
-        && request.resource.data.keys().hasAll([
-        'name',
-        'description',
-        'ownerId',
-        'memberIds',
-        'createdAt',
-        'updatedAt'
-        ])
-        && request.resource.data.keys().hasOnly([
-        'name',
-        'description',
-        'ownerId',
-        'memberIds',
-        'createdAt',
-        'updatedAt'
-        ])
-        && validWorkspaceDetails(request.resource.data)
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.memberIds == [request.auth.uid]
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && !exists(memberPath(workspaceId, request.auth.uid))
-        && getAfter(memberPath(workspaceId, request.auth.uid)).data.role == 'owner'
-        && getAfter(memberPath(workspaceId, request.auth.uid)).data.userId == request.auth.uid;
+      && canCreateInvitedMembership(
+        workspaceId,
+        userId
+      );
 
-    allow update: if canManageWorkspace(workspaceId)
-        && request.resource.data.diff(resource.data)
-        .affectedKeys().hasOnly([
-            'name',
-            'description',
-            'updatedAt'
-        ])
-        && validWorkspaceDetails(request.resource.data)
-        && request.resource.data.updatedAt == request.time;
+// Member role management
+allow update: if isVerified()
+  && canUpdateMemberRole(workspaceId, userId);
+
+// Own profile synchronization
+allow update: if isWorkspaceMember(workspaceId)
+  && request.auth.uid == userId
+  && resource.data.userId == userId
+  && request.resource.data.diff(resource.data)
+    .affectedKeys().hasOnly([
+      'displayName',
+      'photoURL'
+    ])
+  && validMemberProfile(
+    request.resource.data,
+    userId
+  );
+
+// Membership removal
+allow delete: if isVerified()
+  && canDeleteMembership(workspaceId, userId);
+  }
+
+  match /membershipRemovals/{userId} {
+    allow read: if false;
+
+    allow create, update: if isVerified()
+      && canRemoveMember(workspaceId, userId)
+      && validMembershipRemovalRecord(
+        request.resource.data,
+        userId
+      )
+      && !existsAfter(
+        memberPath(workspaceId, userId)
+      )
+      && validWorkspaceMemberRemoval(
+        get(workspacePath(workspaceId)).data,
+        getAfter(workspacePath(workspaceId)).data,
+        userId
+      );
 
     allow delete: if false;
+  }
+}
+match /workspaceInvitations/{invitationId} {
 
-    match /members/{userId} {
+function validInvitationCreation(data) {
+  return data.keys().hasAll([
+      'workspaceId',
+      'workspaceName',
+      'email',
+      'role',
+      'invitedBy',
+      'status',
+      'createdAt',
+      'expiresAt',
+      'acceptedAt',
+      'acceptedBy'
+    ])
+    && data.keys().hasOnly([
+      'workspaceId',
+      'workspaceName',
+      'email',
+      'role',
+      'invitedBy',
+      'status',
+      'createdAt',
+      'expiresAt',
+      'acceptedAt',
+      'acceptedBy'
+    ])
+    && data.workspaceId is string
+    && data.workspaceName is string
+    && data.workspaceName.size() >= 2
+    && data.workspaceName.size() <= 60
+    && data.workspaceName ==
+      get(workspacePath(data.workspaceId)).data.name
+    && data.email is string
+    && data.email.size() <= 254
+    && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+    && data.email != request.auth.token.email
+    && data.role in ['admin', 'member']
+    && data.invitedBy == request.auth.uid
+    && data.status == 'pending'
+    && data.createdAt == request.time
+    && data.expiresAt is timestamp
+    && data.expiresAt > request.time
+    && data.expiresAt <= request.time + duration.value(7, 'd')
+    && data.acceptedAt == null
+    && data.acceptedBy == null;
+}
 
-        allow get, list: if isWorkspaceMember(workspaceId);
+  function canAcceptInvitation() {
+    let uid = request.auth.uid;
 
-        allow create: if isVerified()
-        && userId == request.auth.uid
-        && !exists(workspacePath(workspaceId))
-        && request.resource.data.keys().hasAll([
-            'userId',
-            'role',
-            'joinedAt'
-        ])
-        && request.resource.data.keys().hasOnly([
-            'userId',
-            'role',
-            'joinedAt'
-        ])
-        && request.resource.data.userId == userId
-        && request.resource.data.role == 'owner'
-        && request.resource.data.joinedAt == request.time
-        && getAfter(workspacePath(workspaceId)).data.ownerId == userId
-        && getAfter(workspacePath(workspaceId)).data.memberIds == [userId];
+    let workspaceId = resource.data.workspaceId;
 
-        allow update, delete: if false;
-    }
-    }
+    let workspace = get(
+      workspacePath(workspaceId)
+    ).data;
 
+    let workspaceAfter = getAfter(
+      workspacePath(workspaceId)
+    ).data;
+
+    let member = getAfter(
+      memberPath(workspaceId, uid)
+    ).data;
+
+    return validInvitationAcceptance(
+        resource.data,
+        request.resource.data
+      )
+      && !exists(memberPath(workspaceId, uid))
+      && validInvitedMembership(
+        member,
+        uid,
+        resource.data.role,
+        invitationId
+      )
+      && validWorkspaceJoin(
+        workspace,
+        workspaceAfter,
+        uid
+      );
+  }
+
+  function canRevokeInvitation() {
+    return canInviteRole(
+        resource.data.workspaceId,
+        resource.data.role
+      )
+      && resource.data.status == 'pending'
+      && request.resource.data.status == 'revoked'
+      && request.resource.data.diff(resource.data)
+        .affectedKeys().hasOnly(['status']);
+  }
+
+  allow get, list: if isVerified()
+    && (
+      isInvitationRecipient(resource.data)
+      || canManageWorkspace(resource.data.workspaceId)
+    );
+
+  allow create: if isVerified()
+    && validInvitationCreation(request.resource.data)
+    && canInviteRole(
+      request.resource.data.workspaceId,
+      request.resource.data.role
+    );
+
+  allow update: if isVerified()
+    && canAcceptInvitation();
+
+  allow update: if isVerified()
+    && canRevokeInvitation();
+
+  allow delete: if false;
+}
     match /{document=**} {
       allow read, write: if false;
     }

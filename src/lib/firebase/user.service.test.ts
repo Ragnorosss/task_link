@@ -75,7 +75,54 @@ describe("UserService", () => {
 
       expect(mocks.transaction.set).toHaveBeenCalledWith(mocks.reference, mockProfile);
     });
+    describe("getProfileSnapshot", () => {
+      it("returns only workspace-safe profile fields", async () => {
+        mocks.getDoc.mockResolvedValueOnce({
+          exists: () => true,
+          data: () => mockProfile,
+        });
 
+        await expect(userService.getProfileSnapshot("user-123")).resolves.toEqual({
+          displayName: "Test User",
+          photoURL: null,
+        });
+      });
+
+      it("preserves the profile photo URL", async () => {
+        const photoURL = "https://example.com/avatar.png";
+
+        mocks.getDoc.mockResolvedValueOnce({
+          exists: () => true,
+          data: () => ({
+            ...mockProfile,
+            photoURL,
+          }),
+        });
+
+        await expect(userService.getProfileSnapshot("user-123")).resolves.toEqual({
+          displayName: "Test User",
+          photoURL,
+        });
+      });
+
+      it("rejects missing user profiles", async () => {
+        mocks.getDoc.mockResolvedValueOnce({
+          exists: () => false,
+        });
+
+        await expect(userService.getProfileSnapshot("user-123")).rejects.toThrow(
+          "User profile not found.",
+        );
+      });
+
+      it("propagates Firestore read errors", async () => {
+        const error = new Error("Permission denied");
+
+        mocks.getDoc.mockRejectedValueOnce(error);
+
+        await expect(userService.getProfileSnapshot("user-123")).rejects.toBe(error);
+      });
+    });
     it("does not overwrite an existing profile", async () => {
       mocks.transaction.get.mockResolvedValueOnce({
         exists: () => true,

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   db: {},
   onSnapshot: vi.fn(),
   unsubscribe: vi.fn(),
+  getProfileSnapshot: vi.fn(),
   collection: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
@@ -45,7 +46,11 @@ vi.mock("firebase/firestore", () => ({
   updateDoc: mocks.updateDoc,
   serverTimestamp: mocks.serverTimestamp,
 }));
-
+vi.mock("./user.service", () => ({
+  userService: {
+    getProfileSnapshot: mocks.getProfileSnapshot,
+  },
+}));
 const USER_ID = "user-123";
 const WORKSPACE_ID = "workspace-123";
 
@@ -70,7 +75,10 @@ const workspaceInput = {
   name: "Development Team",
   description: "TaskLink workspace",
 };
-
+const profileSnapshot = {
+  displayName: "Test User",
+  photoURL: "https://example.com/avatar.png",
+};
 const storedWorkspace = {
   ...workspaceInput,
   ownerId: USER_ID,
@@ -82,7 +90,7 @@ const storedWorkspace = {
 describe("WorkspaceService", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-
+    mocks.getProfileSnapshot.mockResolvedValue(profileSnapshot);
     mocks.auth.currentUser = {
       uid: USER_ID,
       emailVerified: true,
@@ -104,12 +112,44 @@ describe("WorkspaceService", () => {
   });
 
   describe("create", () => {
+    it("does not create a workspace when the profile is missing", async () => {
+      mocks.getProfileSnapshot.mockRejectedValueOnce(new Error("User profile not found."));
+
+      await expect(workspaceService.create(workspaceInput)).rejects.toThrow(
+        "User profile not found.",
+      );
+
+      expect(mocks.writeBatch).not.toHaveBeenCalled();
+      expect(mocks.batchSet).not.toHaveBeenCalled();
+      expect(mocks.batchCommit).not.toHaveBeenCalled();
+    });
+
+    it("supports profiles without a photo", async () => {
+      mocks.getProfileSnapshot.mockResolvedValueOnce({
+        displayName: "Test User",
+        photoURL: null,
+      });
+
+      mocks.doc.mockReturnValueOnce(workspaceReference).mockReturnValueOnce(memberReference);
+
+      await workspaceService.create(workspaceInput);
+
+      expect(mocks.batchSet).toHaveBeenNthCalledWith(2, memberReference, {
+        userId: USER_ID,
+        role: "owner",
+        joinedAt: timestamp,
+        displayName: "Test User",
+        photoURL: null,
+      });
+    });
     it("creates a workspace and owner membership atomically", async () => {
       mocks.doc.mockReturnValueOnce(workspaceReference).mockReturnValueOnce(memberReference);
 
       const result = await workspaceService.create(workspaceInput);
 
       expect(result).toBe(WORKSPACE_ID);
+
+      expect(mocks.getProfileSnapshot).toHaveBeenCalledWith(USER_ID);
 
       expect(mocks.writeBatch).toHaveBeenCalledWith(mocks.db);
 
@@ -119,6 +159,7 @@ describe("WorkspaceService", () => {
         userId: USER_ID,
         role: "owner",
         joinedAt: timestamp,
+        ...profileSnapshot,
       });
 
       expect(mocks.batchCommit).toHaveBeenCalledOnce();

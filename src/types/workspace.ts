@@ -16,8 +16,16 @@ export interface WorkspaceMember {
   userId: string;
   role: WorkspaceRole;
   joinedAt: Timestamp;
+  invitationId?: string;
 }
-
+export interface WorkspaceMember {
+  userId: string;
+  role: WorkspaceRole;
+  joinedAt: Timestamp;
+  invitationId?: string;
+  displayName?: string;
+  photoURL?: string | null;
+}
 export type CreateWorkspaceInput = Pick<Workspace, "name" | "description">;
 
 export type UpdateWorkspaceInput = Partial<CreateWorkspaceInput>;

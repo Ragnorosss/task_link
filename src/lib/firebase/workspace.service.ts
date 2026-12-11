@@ -12,8 +12,9 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 
-import { auth, db } from "@/lib/config/firebas.config";
-
+import { db } from "@/lib/config/firebas.config";
+import { requireVerifiedUser } from "@/lib/firebase/auth.utils";
+import { userService } from "./user.service";
 import { createWorkspaceSchema, updateWorkspaceSchema } from "@/schemas/workspace.schema";
 
 import type { Workspace, CreateWorkspaceInput, UpdateWorkspaceInput } from "@/types/workspace";
@@ -21,25 +22,13 @@ import type { Workspace, CreateWorkspaceInput, UpdateWorkspaceInput } from "@/ty
 const WORKSPACES_COLLECTION = "workspaces";
 const MEMBERS_COLLECTION = "members";
 
-function requireVerifiedUser() {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("User is not authenticated.");
-  }
-
-  if (!user.emailVerified) {
-    throw new Error("Email verification is required.");
-  }
-
-  return user;
-}
-
 export const workspaceService = {
   async create(data: CreateWorkspaceInput): Promise<string> {
     const user = requireVerifiedUser();
 
     const values = createWorkspaceSchema.parse(data);
+
+    const profile = await userService.getProfileSnapshot(user.uid);
 
     const workspaceRef = doc(collection(db, WORKSPACES_COLLECTION));
 
@@ -60,6 +49,7 @@ export const workspaceService = {
       userId: user.uid,
       role: "owner",
       joinedAt: serverTimestamp(),
+      ...profile,
     });
 
     await batch.commit();
